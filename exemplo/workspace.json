@@ -1,0 +1,11 @@
+{
+  "formato": "rbxl",
+  "raizes": ["game"],
+  "instancias": {
+    "game": { "id": "game", "name": "Game", "type": "DataModel", "children": ["workspace", "servicos"], "parentId": null, "properties": {} },
+    "workspace": { "id": "workspace", "name": "Workspace", "type": "Workspace", "children": ["parte"], "parentId": "game", "properties": {} },
+    "parte": { "id": "parte", "name": "Chao", "type": "Part", "children": [], "parentId": "workspace", "properties": { "Anchored": true, "Size": "4,1,2", "Material": "Plastic", "Color": "#ff0000" } },
+    "servicos": { "id": "servicos", "name": "ServerScriptService", "type": "ServerScriptService", "children": ["script"], "parentId": "game", "properties": {} },
+    "script": { "id": "script", "name": "Servidor", "type": "Script", "children": [], "parentId": "servicos", "properties": {}, "content": "print(\"ola mundo\")\n-- servidor do armário", "language": "Luau" }
+  }
+}

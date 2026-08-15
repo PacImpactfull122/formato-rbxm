@@ -1,0 +1,46 @@
+{
+  "name": "formato-rbxm",
+  "version": "1.0.0",
+  "description": "traducao bidirecional entre o binario rbxm e rbxl do roblox e uma arvore json de instancias",
+  "type": "module",
+  "main": "dist/workspace-rbxm.js",
+  "types": "dist/workspace-rbxm.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/workspace-rbxm.d.ts",
+      "import": "./dist/workspace-rbxm.js"
+    }
+  },
+  "bin": {
+    "formato-rbxm": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/cli.js",
+    "dev": "tsx src/cli.ts"
+  },
+  "keywords": [
+    "roblox",
+    "rbxm",
+    "rbxl",
+    "binario",
+    "parser",
+    "traducao",
+    "formato"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "rbxm-parser": "^1.1.4"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  }
+}
