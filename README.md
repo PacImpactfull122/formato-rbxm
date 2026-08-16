@@ -1,153 +1,161 @@
-# formato rbxm
+# rbxm format
 
-traducao bidirecional entre o binario rbxm e rbxl do roblox e uma arvore json de instancias, pronta para integrar em ide, editor ou ferramenta de linha de comando.
+Bidirectional translation between Roblox binary `rbxm`/`rbxl` files and a JSON instance tree, ready for integration into an IDE, editor, or command-line tool.
 
-o projeto entrega o codigo real de conversao, nao apenas documentacao: le qualquer arquivo rbxm ou rbxl, extrai a hierarquia de instancias com propriedades e source de scripts para json, e faz o caminho inverso empacotando json de volta em binario que o roblox studio abre.
+This project delivers actual conversion code, not just documentation: it reads any `rbxm` or `rbxl` file, extracts the full instance hierarchy with properties and script source codes into JSON, and performs the reverse path by packing JSON back into a binary format that Roblox Studio can open.
 
-## o que resolve
+## what it solves
 
-| problema | solucao |
-|----------|---------|
-| abrir rbxm ou rbxl em uma ide sem o roblox studio | extrai a arvore completa de instancias para json |
-| salvar um workspace em formato roblox | empacota a arvore json de volta em binario |
-| manter scripts com acentos e codigo intactos | converte utf8 de forma explicita, sem corromper source |
-| preservar propriedades de parts, guis, enums e cores | converte cada tipo binario para uma representacao json estavel |
-| classes desconhecidas no editor | degrada para folder e guarda o nome original da classe |
+| problem | solution |
+| --- | --- |
+| open `rbxm` or `rbxl` in an IDE without Roblox Studio | extracts the complete instance tree to JSON |
+| save a workspace in Roblox format | packs the JSON tree back into binary |
+| keep scripts with special characters and code intact | explicitly converts UTF-8 without corrupting the source |
+| preserve properties of parts, GUIs, enums, and colors | converts each binary type into a stable JSON representation |
+| unknown classes in the editor | degrades to a folder and keeps the original class name |
 
-## instalacao
+## installation
 
 ```bash
 npm install
 npm run build
+
 ```
 
-## uso como cli
+## CLI usage
 
 ```bash
-node dist/cli.js extrair entrada.rbxl saida.json
-node dist/cli.js empacotar entrada.json saida.rbxm
+node dist/cli.js extract input.rbxl output.json
+node dist/cli.js pack input.json output.rbxm
+
 ```
 
-existe um workspace de exemplo em `exemplo/workspace.json` com part, service e script, pronto para empacotar e reextrair.
+An example workspace is available at `example/workspace.json` containing a part, service, and script, ready to be packed and re-extracted.
 
 ```bash
-node dist/cli.js empacotar exemplo/workspace.json exemplo/workspace.rbxm
-node dist/cli.js extrair exemplo/workspace.rbxm exemplo/extraido.json
+node dist/cli.js pack example/workspace.json example/workspace.rbxm
+node dist/cli.js extract example/workspace.rbxm example/extracted.json
+
 ```
 
-## uso como biblioteca
+## library usage
 
 ```ts
-import { rbxmParaInstancias, instanciasParaRbxm } from 'formato-rbxm';
+import { rbxmToInstances, instancesToRbxm } from 'formato-rbxm';
+import { readFileSync, writeFileSync } from 'fs';
 
-const buffer = readFileSync('lugar.rbxl');
-const parseado = rbxmParaInstancias(buffer);
-const instancias = parseado.instancias;
-const raizes = parseado.raizes;
+const buffer = readFileSync('place.rbxl');
+const parsed = rbxmToInstances(buffer);
+const instances = parsed.instances;
+const roots = parsed.roots;
 
-const saida = instanciasParaRbxm(instancias);
-writeFileSync('copia.rbxm', saida);
+const output = instancesToRbxm(instances);
+writeFileSync('copy.rbxm', output);
+
 ```
 
-## estrutura da arvore json
+## json tree structure
 
-cada instancia tem o formato abaixo, a hierarquia e expressa por ids de pai e filhos.
+Each instance has the format shown below. The hierarchy is expressed through parent and child IDs.
 
 ```json
 {
   "id": "ws-3",
-  "name": "Chao",
+  "name": "Floor",
   "type": "Part",
   "children": [],
   "parentId": "ws-2",
   "properties": {
     "Anchored": true,
     "Size": [4, 1, 2],
-    "Material": { "type": "Enum", "value": { "nome": "Plastic", "valor": 256 } },
+    "Material": { "type": "Enum", "value": { "name": "Plastic", "value": 256 } },
     "Color3uint8": "#ff0000"
   }
 }
+
 ```
 
-scripts trazem campos extras.
+Scripts include extra fields.
 
 ```json
 {
   "id": "ws-5",
-  "name": "Servidor",
+  "name": "Server",
   "type": "Script",
   "children": [],
   "parentId": "ws-4",
   "properties": {},
-  "content": "print(\"ola mundo\")",
+  "content": "print(\"hello world\")",
   "language": "Luau"
 }
+
 ```
 
-## representacao dos tipos no json
+## type representation in json
 
-| tipo binario | representacao json |
-|--------------|--------------------|
-| string | texto puro, utf8 |
-| bool | booleano |
-| int32 e float32 e float64 | numero |
-| int64 | numero convertido de bigint |
-| vector2 e vector3 | array de numeros |
-| color3 e color3uint8 | hex como `#ff0000` |
-| enum | objeto com type, nome e valor |
-| udim | objeto com type e scale e offset |
-| udim2 | objeto com type e os dois udim |
-| cframe | objeto com type, posicao e matriz de 9 numeros |
-| sharedstring | texto puro |
+| binary type | json representation |
+| --- | --- |
+| string | plain text, UTF-8 |
+| bool | boolean |
+| int32, float32, float64 | number |
+| int64 | number converted from bigint |
+| vector2, vector3 | array of numbers |
+| color3, color3uint8 | hex string like `#ff0000` |
+| enum | object with type, name, and value |
+| udim | object with type, scale, and offset |
+| udim2 | object with type and both udims |
+| cframe | object with type, position, and a 9-number matrix |
+| sharedstring | plain text |
 
-o json do store aceita formatos csv na escrita, como `Size: "4,1,2"` ou `Size: "0,200,0,120"` para udim2, e o empacotador converte para o tipo binario correto antes de gravar.
+The store JSON accepts CSV formats during writing, such as `Size: "4,1,2"` or `Size: "0,200,0,120"` for `UDim2`, and the packer converts them to the correct binary type before writing.
 
-## como o binario funciona por dentro
+## how the binary works internally
 
-rbxm e rbxl usam o mesmo formato, a diferenca e apenas a raiz, rbxl traz o datamodel com os services aninhados.
+`rbxm` and `rbxl` use the same format; the only difference is the root. `rbxl` contains the DataModel with nested services.
 
-o arquivo comeca com um magic header fixo seguido de chunks.
+The file starts with a fixed magic header followed by chunks.
 
 ```
 <roblox!\x89\xFF\r\n\x1A\n>
+
 ```
 
-cada chunk tem tipo de 4 bytes, tamanho comprimido e descomprimido em uint32, e os dados, que podem vir crus ou comprimidos com lz4 ou zstandard.
+Each chunk has a 4-byte type, compressed and uncompressed sizes as uint32, and the data, which can be raw or compressed using LZ4 or Zstandard.
 
-| chunk | funcao |
-|-------|--------|
-| meta | metadados chave valor do arquivo |
-| sstr | strings compartilhadas com hash de 16 bytes |
-| inst | declara uma classe e todas as suas instancias com referents interleaved |
-| prop | declara uma propriedade para uma classe e os valores de cada instancia |
-| prnt | relacionamento de parentesco com arrays delta codificados |
-| end | fim do arquivo |
+| chunk | function |
+| --- | --- |
+| meta | file key-value metadata |
+| sstr | shared strings with 16-byte hashes |
+| inst | declares a class and all its instances with interleaved referents |
+| prop | declares a property for a class and the values for each instance |
+| prnt | parent-child relationship with delta-encoded arrays |
+| end | end of file |
 
-as codificacoes escondidas que o parser precisa aplicar sao tres: bytes interleaved que alternam a ordem dos valores, zigzag em int32 que mapeia negativos para positivos, delta acumulativo nos referents, e rotacao do bit de sinal em float32.
+The hidden encodings that the parser needs to apply are three: interleaved bytes that alternate the order of values, zigzag on `int32` mapping negatives to positives, cumulative delta on referents, and sign bit rotation on `float32`.
 
-## limitacoes conhecidas
+## known limitations
 
-| caso | comportamento |
-|------|---------------|
-| tipos raros como ray, faces, numbersequence, colorsequence, font, bytecode | propriedade descartada na leitura |
-| classe fora da lista conhecida | vira folder com o nome original da classe guardado em `_classeRbxm` |
-| datamodel como raiz | a lib nao tem factory de datamodel, a raiz degrada para folder |
-| string invalida em utf8 | volta ao texto cru em latin1 |
+| case | behavior |
+| --- | --- |
+| rare types like ray, faces, numbersequence, colorsequence, font, bytecode | property discarded on read |
+| class outside the known list | turns into a folder with the original class name saved in `_classeRbxm` |
+| datamodel as root | the library lacks a DataModel factory, so the root degrades to a folder |
+| invalid UTF-8 string | falls back to raw text in Latin1 |
 
-## estrutura do projeto
+## project structure
 
-| arquivo | papel |
-|---------|-------|
-| src/workspace-rbxm.ts | conversao binaria entre rbxm e arvore json |
-| src/tipos.ts | tipos de instancia e hierarquia |
-| src/cli.ts | linha de comando de extrair e empacotar |
-| src/index.ts | exportacao publica da biblioteca |
-| exemplo/workspace.json | workspace de exemplo para testar roundtrip |
+| file | role |
+| --- | --- |
+| `src/workspace-rbxm.ts` | binary conversion between rbxm and JSON tree |
+| `src/tipos.ts` | instance and hierarchy types |
+| `src/cli.ts` | command-line interface for extraction and packing |
+| `src/index.ts` | public library exports |
+| `example/workspace.json` | example workspace to test roundtrip |
 
-## dependencia principal
+## main dependency
 
-o parser binario rbxm-parser, que faz o trabalho de baixo nivel de ler e escrever os chunks, a compressao lz4 e zstandard, e as factories de classe do roblox.
+The `rbxm-parser` binary parser, which handles the low-level work of reading and writing chunks, LZ4 and Zstandard compression, and Roblox class factories.
 
-## licenca
+## license
 
-mit, veja o arquivo de licenca para mais detalhes.
+MIT, see the license file for more details.
