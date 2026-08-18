@@ -10,6 +10,17 @@ import {
   UDim2,
   EnumItem,
   SharedString,
+  Ray,
+  Faces,
+  Axes,
+  NumberSequence,
+  NumberSequenceKeypoint,
+  ColorSequence,
+  ColorSequenceKeypoint,
+  NumberRange,
+  Rect,
+  PhysicalProperties,
+  RBXMFont,
 } from 'rbxm-parser';
 import * as rbxmParser from 'rbxm-parser';
 import type { RobloxInstance, InstanceType } from './tipos.js';
@@ -26,10 +37,12 @@ const CLASSES_VALIDAS: ReadonlySet<string> = new Set([
   'ImageLabel', 'ImageButton',
   'UIListLayout', 'UIGridLayout', 'UICorner', 'UIStroke', 'UIGradient', 'UIPadding', 'UIScale',
   'NumberValue', 'StringValue', 'BoolValue', 'IntValue', 'ObjectValue', 'Vector3Value', 'CFrameValue',
+  'RayValue', 'BrickColorValue',
   'Sound', 'SoundGroup',
   'RemoteEvent', 'RemoteFunction', 'BindableEvent', 'BindableFunction',
   'ColorCorrectionEffect', 'BloomEffect', 'BlurEffect', 'SunRaysEffect', 'DepthOfFieldEffect',
   'WeldConstraint', 'HingeConstraint', 'RopeConstraint', 'BodyVelocity', 'BodyPosition',
+  'ParticleEmitter', 'SurfaceSelection', 'Handles', 'ArcHandles',
   'Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'ReplicatedStorage',
   'DataModel',
   'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer',
@@ -127,6 +140,9 @@ const PROPS_CURADAS: ReadonlyArray<readonly [string, string]> = [
   ['Value', 'Value'],
 ];
 
+// ! writer da lib exige bigint para int64, json guarda number
+const CHAVES_INT64: ReadonlySet<string> = new Set(['SourceAssetId', 'HistoryId']);
+
 const CHAVES_ENUM: ReadonlySet<string> = new Set([
   'Material',
   'Shape',
@@ -162,8 +178,50 @@ const ALIASES_PROPS: ReadonlyMap<string, string> = new Map([
 ]);
 
 const TIPOS_TRADUZIDOS: ReadonlySet<number> = new Set([
-  1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 16, 18, 26, 27, 28,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18,
+  20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32,
 ]);
+
+// * nomes estaveis para as faces e eixos, bits conforme o formato binario
+const NOMES_FACES: ReadonlyArray<readonly [number, string]> = [
+  [1, 'Front'], [2, 'Bottom'], [4, 'Left'], [8, 'Back'], [16, 'Top'], [32, 'Right'],
+];
+
+const NOMES_EIXOS: ReadonlyArray<readonly [number, string]> = [
+  [1, 'X'], [2, 'Y'], [4, 'Z'],
+];
+
+function facesParaBits(valor: unknown): number {
+  let mascara = 0;
+  if (!Array.isArray(valor)) return mascara;
+  for (const item of valor) {
+    if (typeof item === 'number') {
+      mascara |= item;
+      continue;
+    }
+    if (typeof item === 'string') {
+      const par = NOMES_FACES.find(([bit, nome]) => nome === item);
+      if (par) mascara |= par[0];
+    }
+  }
+  return mascara;
+}
+
+function eixosParaBits(valor: unknown): number {
+  let mascara = 0;
+  if (!Array.isArray(valor)) return mascara;
+  for (const item of valor) {
+    if (typeof item === 'number') {
+      mascara |= item;
+      continue;
+    }
+    if (typeof item === 'string') {
+      const par = NOMES_EIXOS.find(([bit, nome]) => nome === item);
+      if (par) mascara |= par[0];
+    }
+  }
+  return mascara;
+}
 
 function valorParaVector3(valor: unknown): Vector3 | null {
   if (valor instanceof Vector3) return valor;
@@ -334,6 +392,8 @@ const CHAVES_UDIM2: ReadonlySet<string> = new Set([
 
 function escreverPropriedade(inst: CoreInstance, chave: string, valor: unknown): void {
   const base = inst as unknown as Record<string, unknown>;
+  // * setprop generico necessario para tipos sem setter dedicado na lib
+  const instSet = inst as unknown as { SetProp: (nome: string, tipo: number, valor: unknown) => void };
   let alvo = chave;
   if (chave === 'Color' && (inst as { IsAUnsafe?: (c: string) => boolean }).IsAUnsafe?.('BasePart')) {
     alvo = 'Color3uint8';
@@ -416,6 +476,112 @@ function escreverPropriedade(inst: CoreInstance, chave: string, valor: unknown):
         if (e) base[alvo] = e;
         return;
       }
+      if (tipo === 'Ray') {
+        const bruto = (valor as { value?: { origin?: unknown; direction?: unknown } }).value;
+        const origem = valorParaVector3(bruto?.origin);
+        const direcao = valorParaVector3(bruto?.direction);
+        if (origem && direcao) {
+          // * setprop generico porque nem toda classe tem setter para o tipo
+          instSet.SetProp(alvo, 8, new Ray(origem, direcao));
+          return;
+        }
+      }
+      if (tipo === 'Faces') {
+        const bruto = (valor as { value?: unknown }).value;
+        const bits = facesParaBits(bruto);
+        const faces = NOMES_FACES.filter(([bit]) => (bits & bit) > 0).map(([bit]) => bit);
+        instSet.SetProp(alvo, 9, new Faces(...faces));
+        return;
+      }
+      if (tipo === 'Axes') {
+        const bruto = (valor as { value?: unknown }).value;
+        const bits = eixosParaBits(bruto);
+        const eixos = NOMES_EIXOS.filter(([bit]) => (bits & bit) > 0).map(([bit]) => bit);
+        instSet.SetProp(alvo, 10, new Axes(...eixos));
+        return;
+      }
+      if (tipo === 'NumberSequence') {
+        const bruto = (valor as { value?: unknown }).value;
+        if (Array.isArray(bruto)) {
+          const pontos = bruto
+            .filter((p): p is { time: number; value: number; envelope: number } =>
+              typeof p === 'object' && p !== null &&
+              typeof (p as { time?: unknown }).time === 'number' &&
+              typeof (p as { value?: unknown }).value === 'number' &&
+              typeof (p as { envelope?: unknown }).envelope === 'number')
+            .map((p) => new NumberSequenceKeypoint(p.time, p.value, p.envelope));
+          if (pontos.length > 0) {
+            instSet.SetProp(alvo, 21, new NumberSequence(...pontos));
+            return;
+          }
+        }
+      }
+      if (tipo === 'ColorSequence') {
+        const bruto = (valor as { value?: unknown }).value;
+        if (Array.isArray(bruto)) {
+          const pontos = bruto
+            .filter((p): p is { time: number; color: unknown } =>
+              typeof p === 'object' && p !== null && typeof (p as { time?: unknown }).time === 'number')
+            .map((p) => {
+              const cor = valorParaColor3(p.color);
+              return cor ? new ColorSequenceKeypoint(p.time, cor) : null;
+            })
+            .filter((p): p is ColorSequenceKeypoint => p !== null);
+          if (pontos.length > 0) {
+            instSet.SetProp(alvo, 22, new ColorSequence(...pontos));
+            return;
+          }
+        }
+      }
+      if (tipo === 'NumberRange') {
+        const bruto = (valor as { value?: unknown }).value;
+        if (Array.isArray(bruto) && bruto.length === 2 &&
+            typeof bruto[0] === 'number' && typeof bruto[1] === 'number') {
+          instSet.SetProp(alvo, 23, new NumberRange(bruto[0], bruto[1]));
+          return;
+        }
+      }
+      if (tipo === 'Rect') {
+        const bruto = (valor as { value?: unknown }).value;
+        if (Array.isArray(bruto) && bruto.length === 2 &&
+            Array.isArray(bruto[0]) && bruto[0].length === 2 &&
+            Array.isArray(bruto[1]) && bruto[1].length === 2) {
+          const [x1, y1] = bruto[0] as [number, number];
+          const [x2, y2] = bruto[1] as [number, number];
+          instSet.SetProp(alvo, 24, new Rect(new Vector2(x1, y1), new Vector2(x2, y2)));
+          return;
+        }
+      }
+      if (tipo === 'PhysicalProperties') {
+        const bruto = (valor as { value?: Record<string, number> }).value;
+        if (bruto && typeof bruto === 'object') {
+          const campos = ['density', 'friction', 'elasticity', 'frictionWeight', 'elasticityWeight'];
+          if (campos.every((c) => typeof bruto[c] === 'number')) {
+            instSet.SetProp(alvo, 25, new PhysicalProperties(
+              bruto.density, bruto.friction, bruto.elasticity,
+              bruto.frictionWeight, bruto.elasticityWeight,
+            ));
+            return;
+          }
+        }
+      }
+      if (tipo === 'Font') {
+        const bruto = (valor as { value?: Record<string, unknown> }).value;
+        if (bruto && typeof bruto === 'object' && typeof bruto.family === 'string' &&
+            typeof bruto.weight === 'number' && typeof bruto.style === 'number') {
+          const face = typeof bruto.cachedFaceId === 'string' ? bruto.cachedFaceId : undefined;
+          instSet.SetProp(alvo, 32, new RBXMFont(bruto.family, bruto.weight, bruto.style, face));
+          return;
+        }
+      }
+      if (tipo === 'BrickColor' && typeof (valor as { value?: unknown }).value === 'number') {
+        instSet.SetProp(alvo, 11, (valor as { value: number }).value);
+        return;
+      }
+      if (tipo === 'Bytecode' && typeof (valor as { value?: unknown }).value === 'string') {
+        instSet.SetProp(alvo, 29, Buffer.from((valor as { value: string }).value, 'base64').toString('latin1'));
+        return;
+      }
       if (Array.isArray(valor) && valor.length === 3 && valor.every((n) => typeof n === 'number')) {
         const v3 = valorParaVector3(valor);
         if (v3) base[alvo] = v3;
@@ -436,6 +602,11 @@ function escreverPropriedade(inst: CoreInstance, chave: string, valor: unknown):
     }
     if (typeof valor === 'number' && CHAVES_ENUM.has(chave)) {
       base[alvo] = EnumItem.MakeUnknownEnum(valor);
+      return;
+    }
+    if (typeof valor === 'number' && CHAVES_INT64.has(chave)) {
+      // ! writer da lib exige bigint para int64, json guarda number
+      base[alvo] = BigInt(valor);
       return;
     }
     base[alvo] = typeof valor === 'string' ? paraBytesUtf8(valor) : valor;
@@ -505,8 +676,92 @@ function color3ParaHex(cor: Color3): string {
   return `#${r}${g}${b}`;
 }
 
-function valorLidoParaStore(valor: unknown): unknown {
+function valorLidoParaStore(valor: unknown, tipo: number): unknown {
+  if (tipo === 11 && typeof valor === 'number') {
+    return { type: 'BrickColor', value: valor };
+  }
+  if (tipo === 29 && typeof valor === 'string') {
+    // * bytecode e binario, base64 preserva os bytes no json
+    return { type: 'Bytecode', value: Buffer.from(valor, 'latin1').toString('base64') };
+  }
   if (typeof valor === 'bigint') return Number(valor);
+  if (valor instanceof Ray) {
+    return {
+      type: 'Ray',
+      value: {
+        origin: [valor.Origin.X, valor.Origin.Y, valor.Origin.Z],
+        direction: [valor.Direction.X, valor.Direction.Y, valor.Direction.Z],
+      },
+    };
+  }
+  if (valor instanceof Faces) {
+    const nomes = valor.Faces.map((face) => {
+      const par = NOMES_FACES.find(([bit]) => bit === face);
+      return par ? par[1] : String(face);
+    });
+    return { type: 'Faces', value: nomes };
+  }
+  if (valor instanceof Axes) {
+    const nomes = valor.Axes.map((eixo) => {
+      const par = NOMES_EIXOS.find(([bit]) => bit === eixo);
+      return par ? par[1] : String(eixo);
+    });
+    return { type: 'Axes', value: nomes };
+  }
+  if (valor instanceof NumberSequence) {
+    return {
+      type: 'NumberSequence',
+      value: valor.Keypoints.map((ponto) => ({
+        time: ponto.Time,
+        value: ponto.Value,
+        envelope: ponto.Envelope,
+      })),
+    };
+  }
+  if (valor instanceof ColorSequence) {
+    return {
+      type: 'ColorSequence',
+      value: valor.Keypoints.map((ponto) => ({
+        time: ponto.Time,
+        color: color3ParaHex(ponto.Color),
+      })),
+    };
+  }
+  if (valor instanceof NumberRange) {
+    return { type: 'NumberRange', value: [valor.Min, valor.Max] };
+  }
+  if (valor instanceof Rect) {
+    return {
+      type: 'Rect',
+      value: [
+        [valor.Min.X, valor.Min.Y],
+        [valor.Max.X, valor.Max.Y],
+      ],
+    };
+  }
+  if (valor instanceof PhysicalProperties) {
+    return {
+      type: 'PhysicalProperties',
+      value: {
+        density: valor.Density,
+        friction: valor.Friction,
+        elasticity: valor.Elasticity,
+        frictionWeight: valor.FrictionWeight,
+        elasticityWeight: valor.ElasticityWeight,
+      },
+    };
+  }
+  if (valor instanceof RBXMFont) {
+    return {
+      type: 'Font',
+      value: {
+        family: valor.Family,
+        weight: valor.Weight,
+        style: valor.Style,
+        cachedFaceId: valor.CachedFaceId ?? null,
+      },
+    };
+  }
   if (valor instanceof Vector3) return [valor.X, valor.Y, valor.Z];
   if (valor instanceof Vector2) return [valor.X, valor.Y];
   if (valor instanceof UDim) {
@@ -547,12 +802,14 @@ function lerPropriedades(nucleo: CoreInstance): Record<string, unknown> {
   const resultado: Record<string, unknown> = {};
   const mapa = (nucleo as unknown as { _props?: Map<string, { type: number; value: unknown }> })._props;
   if (!mapa) return resultado;
-  for (const [chave, prop] of mapa) {
-    if (chave === 'Name' || chave === 'Source') continue;
-    if (!TIPOS_TRADUZIDOS.has(prop.type)) continue;
+for (const [chave, prop] of mapa) {
+        if (chave === 'Name') continue;
+        // * source de script vai para content, bytecode e excecao e tratado como propriedade
+        if (chave === 'Source' && prop.type !== 29) continue;
+        if (!TIPOS_TRADUZIDOS.has(prop.type)) continue;
     try {
       const bruto = typeof prop.value === 'string' ? deBytesUtf8(prop.value) : prop.value;
-      const valor = valorLidoParaStore(bruto);
+      const valor = valorLidoParaStore(bruto, prop.type);
       if (valor === undefined) continue;
       if (typeof valor === 'object' && valor !== null && !Array.isArray(valor) && !('type' in valor)) continue;
       resultado[ALIASES_PROPS.get(chave) ?? chave] = valor;
@@ -599,10 +856,15 @@ export function rbxmParaInstancias(buffer: Buffer): WorkspaceParseado {
       properties,
     };
     if (TIPOS_SCRIPT.has(className)) {
-      const source = (nucleo as unknown as { Source?: string }).Source ?? obterSourceBruto(nucleo);
-      if (typeof source === 'string') {
-        inst.content = deBytesUtf8(source);
-        inst.language = 'Luau';
+      // * bytecode nao e texto, fica na propriedade e nao no content
+      const mapaProps = (nucleo as unknown as { _props?: Map<string, { type: number; value: unknown }> })._props;
+      const propSource = mapaProps?.get('Source');
+      if (propSource?.type !== 29) {
+        const source = (nucleo as unknown as { Source?: string }).Source ?? obterSourceBruto(nucleo);
+        if (typeof source === 'string') {
+          inst.content = deBytesUtf8(source);
+          inst.language = 'Luau';
+        }
       }
     }
     instancias[id] = inst;

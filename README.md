@@ -30,11 +30,11 @@ node dist/cli.js pack input.json output.rbxm
 
 ```
 
-An example workspace is available at `example/workspace.json` containing a part, service, and script, ready to be packed and re-extracted.
+An example workspace is available at `exemplo/workspace.json` containing a part, service, and script, ready to be packed and re-extracted.
 
 ```bash
-node dist/cli.js pack example/workspace.json example/workspace.rbxm
-node dist/cli.js extract example/workspace.rbxm example/extracted.json
+node dist/cli.js pack exemplo/workspace.json exemplo/workspace.rbxm
+node dist/cli.js extract exemplo/workspace.rbxm exemplo/extracted.json
 
 ```
 
@@ -100,12 +100,26 @@ Scripts include extra fields.
 | int32, float32, float64 | number |
 | int64 | number converted from bigint |
 | vector2, vector3 | array of numbers |
+| vector3int16 | array of numbers |
 | color3, color3uint8 | hex string like `#ff0000` |
 | enum | object with type, name, and value |
 | udim | object with type, scale, and offset |
 | udim2 | object with type and both udims |
 | cframe | object with type, position, and a 9-number matrix |
 | sharedstring | plain text |
+| ray | object with type, origin, and direction |
+| faces | object with type and array of face names |
+| axes | object with type and array of axis names |
+| brickcolor | object with type and numeric value |
+| numbersequence | object with type and keypoints of time, value, envelope |
+| colorsequence | object with type and keypoints of time and hex color |
+| numberrange | object with type and min/max pair |
+| rect | object with type and min/max vector2 pair |
+| physicalproperties | object with type and density, friction, elasticity, frictionWeight, elasticityWeight |
+| font | object with type and family, weight, style, cachedFaceId |
+| bytecode | object with type and base64 string |
+
+Face names accepted in JSON and on write: Front, Bottom, Left, Back, Top, Right. Axis names: X, Y, Z. Numeric masks are also accepted when writing.
 
 The store JSON accepts CSV formats during writing, such as `Size: "4,1,2"` or `Size: "0,200,0,120"` for `UDim2`, and the packer converts them to the correct binary type before writing.
 
@@ -137,10 +151,11 @@ The hidden encodings that the parser needs to apply are three: interleaved bytes
 
 | case | behavior |
 | --- | --- |
-| rare types like ray, faces, numbersequence, colorsequence, font, bytecode | property discarded on read |
+| referent, optionalcframe, uniqueid, securitycapabilities | property discarded on read, uniqueid uses bigint that JSON cannot store |
 | class outside the known list | turns into a folder with the original class name saved in `_classeRbxm` |
 | datamodel as root | the library lacks a DataModel factory, so the root degrades to a folder |
 | invalid UTF-8 string | falls back to raw text in Latin1 |
+| part brickcolor | not serialized by the binary format itself, the library follows Roblox and drops it |
 
 ## project structure
 
@@ -150,7 +165,7 @@ The hidden encodings that the parser needs to apply are three: interleaved bytes
 | `src/tipos.ts` | instance and hierarchy types |
 | `src/cli.ts` | command-line interface for extraction and packing |
 | `src/index.ts` | public library exports |
-| `example/workspace.json` | example workspace to test roundtrip |
+| `exemplo/workspace.json` | example workspace to test roundtrip |
 
 ## main dependency
 
